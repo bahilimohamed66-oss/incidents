@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Incidents antenne</title>
+<meta name="claude:search" content="Journal partagé des incidents à l’antenne. L’équipe signale une erreur, suit son statut et ajoute des réponses.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e9edf1;--card:#fff;--ink:#17222e;--soft:#566575;--line:#c7d0d9;--tally:#c4161c;--amber:#a45f00;--ok:#18734a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#111a24;--card:#1b2735;--ink:#edf2f7;--soft:#a5b4c3;--line:#344558;--tally:#ff5a5f;--amber:#f0ac45;--ok:#55c794}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#111a24;--card:#1b2735;--ink:#edf2f7;--soft:#a5b4c3;--line:#344558;--tally:#ff5a5f;--amber:#f0ac45;--ok:#55c794}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'IBM Plex Sans',system-ui,sans-serif}
+main{max-width:40rem;margin:auto;padding:1rem}
+h1{font:700 1.8rem/1.1 'IBM Plex Sans Condensed',sans-serif;margin:.5rem 0 1rem;display:flex;gap:.6rem;align-items:center}
+h1 i{width:.8rem;height:.8rem;border-radius:50%;background:var(--tally)}
+form,article{background:var(--card);border-radius:8px;padding:1rem;margin-bottom:1rem}
+label{display:block;font-weight:600;font-size:.9rem;margin-bottom:.6rem}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.55rem;width:100%}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+button{cursor:pointer;font-weight:600}
+.go{background:var(--ink);color:var(--card);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--amber);outline-offset:1px}
+nav{display:flex;gap:.4rem;margin-bottom:1rem}
+nav button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+article{border-left:6px solid var(--line)}
+article[data-g="Grave"]{border-left-color:var(--tally)}
+article[data-g="Gênant"]{border-left-color:var(--amber)}
+article h2{font:700 1.2rem 'IBM Plex Sans Condensed',sans-serif;margin:0}
+.meta{color:var(--soft);font-size:.85rem}
+.txt{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5rem 0}
+article select{font-weight:600}
+.rep{border-top:1px solid var(--line);padding-top:.4rem;margin-top:.4rem}
+.row{display:flex;gap:.4rem;margin-top:.6rem}
+.row button{width:auto}
+#msg{color:var(--soft)}
+</style>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://cdn.onesignalsdk.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+</head>
+<body>
+<main>
+<h1><i></i>Incidents antenne</h1>
+<button type="button" id="notif" style="margin-bottom:1rem">Activer les notifications</button>
+<form id="f">
+<label>Votre nom<input id="nom" required maxlength="40"></label>
+<div class="two">
+<label>Émission<input id="em" required maxlength="60" placeholder="La Matinale"></label>
+<label>Heure de l’incident<input id="h" type="datetime-local" required></label>
+<label>Type<select id="type"><option>Son</option><option>Image</option><option>Lumière</option><option>Synthé / habillage</option><option>Prompteur</option><option>Diffusion</option><option>Autre</option></select></label>
+<label>Gravité<select id="g"><option>Mineur</option><option>Gênant</option><option>Grave</option></select></label>
+</div>
+<label>Que s’est-il passé ?<textarea id="d" rows="3" required maxlength="1500"></textarea></label>
+<button class="go" id="send" disabled>Signaler l’incident</button>
+</form>
+<button type="button" id="son" style="margin-bottom:1rem">Activer le son des alertes</button>
+<button type="button" id="alerte" role="alert" hidden style="position:sticky;top:env(safe-area-inset-top,0px);z-index:2;background:var(--tally);color:var(--card);border:0;margin-bottom:1rem"></button>
+<nav id="nav"></nav>
+<p id="msg" role="status">Connexion…</p>
+<div id="list"></div>
+</main>
+<script src="config.js"></script>
+<script>
+let code='';
+try{code=localStorage.getItem('code')||''}catch(e){}
+if(!code){code=(prompt('Code d’équipe')||'').trim();try{localStorage.setItem('code',code)}catch(e){}}
+async function api(data){
+  const r=await fetch(data?API_URL:API_URL+'?code='+encodeURIComponent(code),data?{method:'POST',body:JSON.stringify({...data,code})}:undefined);
+  const j=await r.json();
+  if(j.erreur){if(j.erreur==='code'){try{localStorage.removeItem('code')}catch(e){}alert('Code d’équipe incorrect. Rouvrez l’application.')}throw new Error(j.erreur)}
+  return j.lignes;
+}
+window.claude={use:async()=>{
+  let load=async()=>{};
+  const doc=id=>({set:async o=>{await api({id,fields:o});await load()},update:async o=>{await api({id,fields:o});await load()}});
+  const q={orderBy:()=>q,limit:()=>q,doc,onSnapshot:(cb,err)=>{
+    load=()=>api().then(r=>cb({docs:r.map(x=>({id:x[0],data:()=>JSON.parse(x[1])}))}),err);
+    load();setInterval(load,20000);
+  }};
+  return {collection:()=>q,doc:p=>doc(p.split('/')[1])};
+}};
+window.OneSignalDeferred=window.OneSignalDeferred||[];
+const dossier=location.pathname.replace(/[^/]*$/,'');
+OneSignalDeferred.push(async OneSignal=>{
+  await OneSignal.init({appId:ONESIGNAL_APP_ID,serviceWorkerPath:dossier.slice(1)+'push/onesignal/OneSignalSDKWorker.js',serviceWorkerParam:{scope:dossier+'push/onesignal/'}});
+  const b=document.getElementById('notif');
+  const maj=()=>{if(OneSignal.User.PushSubscription.optedIn)b.textContent='Notifications activées'};
+  OneSignal.User.PushSubscription.addEventListener('change',maj);maj();
+  b.onclick=async()=>{await OneSignal.Notifications.requestPermission();await OneSignal.User.PushSubscription.optIn();maj()};
+});
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const etats=['Nouveau','En cours','Résolu'],cards=new Map();
+let filtre='Tous',db,data=[];
+let audio,vus=null,nb=0;
+const mes=new Set();
+function bip(){
+  if(!audio)return;
+  const o=audio.createOscillator(),g=audio.createGain();
+  o.frequency.value=880;g.gain.value=.2;o.connect(g);g.connect(audio.destination);
+  o.start();o.stop(audio.currentTime+.4);
+}
+$('son').onclick=()=>{
+  try{audio=audio||new AudioContext();audio.resume();bip();$('son').textContent='Son des alertes activé'}
+  catch(e){$('son').textContent='Son indisponible sur cet appareil'}
+};
+$('alerte').onclick=()=>{nb=0;$('alerte').hidden=true;document.title='Incidents antenne';filtre='Tous';render();$('list').scrollIntoView()};
+function alerter(snap){
+  if(!vus){if(!snap.metadata?.fromCache)vus=new Set(data.map(x=>x.id));return}
+  const neufs=data.filter(x=>!vus.has(x.id));
+  neufs.forEach(x=>vus.add(x.id));
+  const autres=neufs.filter(x=>!mes.has(x.id));
+  if(!autres.length)return;
+  nb+=autres.length;const x=autres[0];
+  $('alerte').textContent=(nb>1?nb+' nouveaux incidents. Dernier : ':'Nouvel incident : ')+x.emission+', '+x.type+' ('+x.gravite+')';
+  $('alerte').hidden=false;document.title='('+nb+') Incidents antenne';bip();
+}
+const now=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)};
+const fmt=s=>{const d=new Date(s);return isNaN(d)?'':d.toLocaleString('fr-FR',{dateStyle:'medium',timeStyle:'short'})};
+$('h').value=now();
+try{$('nom').value=localStorage.getItem('nom')||''}catch(e){}
+const fail=()=>{$('msg').textContent='Enregistrement impossible. Vérifiez votre connexion et réessayez.'};
+
+['Tous',...etats].forEach(n=>{const b=el('button',null,n);b.type='button';b.onclick=()=>{filtre=n;render()};$('nav').append(b)});
+
+function card(id){
+  const a=el('article'),title=el('h2'),meta=el('div','meta'),txt=el('p','txt'),sel=el('select'),reps=el('div'),row=el('form','row'),inp=el('input'),btn=el('button',null,'Répondre');
+  row.style.cssText='background:none;padding:0;margin-bottom:0';
+  etats.forEach(s=>sel.append(el('option',null,s)));
+  sel.setAttribute('aria-label','Statut');
+  sel.onchange=()=>db.doc('incidents/'+id).update({statut:sel.value}).catch(fail);
+  inp.placeholder='Réponse ou solution';inp.maxLength=500;inp.setAttribute('aria-label',inp.placeholder);
+  row.append(inp,btn);
+  row.onsubmit=async e=>{
+    e.preventDefault();const t=inp.value.trim(),nom=$('nom').value.trim();
+    if(!t)return;
+    if(!nom){$('nom').focus();$('msg').textContent='Indiquez d’abord votre nom en haut.';return}
+    btn.disabled=true;
+    const cur=data.find(x=>x.id===id);
+    try{await db.doc('incidents/'+id).update({reponses:[...(cur.reponses||[]),{nom,t,le:now()}]});inp.value=''}catch(err){fail()}
+    btn.disabled=false;
+  };
+  a.append(title,meta,txt,sel,reps,row);
+  return {a,title,meta,txt,sel,reps};
+}
+function render(){
+  [...$('nav').children].forEach(b=>b.setAttribute('aria-pressed',b.textContent===filtre));
+  let n=0;
+  data.forEach((x,i)=>{
+    let c=cards.get(x.id);if(!c){c=card(x.id);cards.set(x.id,c)}
+    c.a.dataset.g=x.gravite;
+    c.title.textContent=x.emission+' : '+x.type;
+    c.meta.textContent=fmt(x.heure)+', signalé par '+x.nom+', gravité : '+x.gravite;
+    c.txt.textContent=x.texte;c.sel.value=x.statut;
+    c.reps.replaceChildren(...(x.reponses||[]).map(r=>{const d=el('div','rep');d.append(el('div','meta',r.nom+', '+fmt(r.le)),el('div','txt',r.t));return d}));
+    c.a.hidden=filtre!=='Tous'&&x.statut!==filtre;
+    if(!c.a.hidden)n++;
+    if($('list').children[i]!==c.a)$('list').insertBefore(c.a,$('list').children[i]||null);
+  });
+  const ids=new Set(data.map(x=>x.id));
+  cards.forEach((c,id)=>{if(!ids.has(id)){c.a.remove();cards.delete(id)}});
+  $('msg').textContent=n?'':'Aucun incident ici. Utilisez le formulaire pour en signaler un.';
+}
+$('f').onsubmit=async e=>{
+  e.preventDefault();$('send').disabled=true;
+  const nom=$('nom').value.trim();
+  try{localStorage.setItem('nom',nom)}catch(err){}
+  try{
+    const id=Date.now()+'-'+Math.random().toString(36).slice(2,7);mes.add(id);
+    await db.collection('incidents').doc(id).set({nom,emission:$('em').value.trim(),heure:$('h').value,type:$('type').value,gravite:$('g').value,texte:$('d').value.trim(),statut:'Nouveau',cree:Date.now(),reponses:[]});
+    $('d').value='';$('h').value=now();
+  }catch(err){fail()}
+  $('send').disabled=false;
+};
+(async()=>{
+  db=window.claude?await window.claude.use('db'):null;
+  if(!db){$('msg').textContent='Connexion impossible.';return}
+  $('send').disabled=false;
+  db.collection('incidents').orderBy('cree','desc').limit(200).onSnapshot(s=>{data=s.docs.map(d=>({id:d.id,...d.data()}));render();alerter(s)},()=>{$('msg').textContent='Impossible de charger les incidents. Rouvrez la page.'});
+})();
+</script>
+</body>
+</html>
